@@ -6,7 +6,7 @@ software work while C-Sweet owns tickets, grants, approvals, source publication 
 ## Contract
 
 - Agent ID: `com.csweet.software-developer.openhands`
-- Version: `0.1.9`
+- Version: `0.2.0`
 - Provides: `software-development.implement.v1`
 - Activation: OnDemand; one concurrent job; requires an assigned project.
 - Packages: `CSweet.Agent.Development`, `CSweet.Agent.OpenHands`, and `CSweet.Agent.SoftwareDeveloper.OpenHands`, each 0.1.7.
@@ -93,3 +93,7 @@ Packages stay local to the job and are never pushed to NuGet. The job summary an
 artifact record origins, source commits and SHA-256 hashes. Private source repositories require the optional
 `CSWEET_DEPENDENCY_READ_TOKEN` Actions secret with read access to the dependency repositories.
 Run `python3 scripts/test-ci-dependencies.py` for the offline resolver regression tests.
+
+## Project pipelines (0.2.0)
+
+Use shared SDK guidance for automated builds, last healthy Development versions and independent review of pinned QA candidates.

@@ -79,7 +79,7 @@ internal static partial class DevelopmentExecution
             ChatOptions = new()
             {
                 MaxOutputTokens = maxOutputTokens,
-                Instructions = "Validation evidence must use standalone executable commands with real exit codes. " +
+                Instructions = CSweet.Agent.SDK.DeliveryInstructions.Overview + "\n" + "Validation evidence must use standalone executable commands with real exit codes. " +
                     "Do not use pipelines, status masking, or promises as passing evidence.\n" +
                     "A workspace.command.policy_denied result means no command ran. Do not repeat the operation through alternate paths or scripts. " +
                     "Report unavailable browser/device measurements or request a ticket revision without inventing evidence. Three consecutive policy denials stop implementation.\n" +
