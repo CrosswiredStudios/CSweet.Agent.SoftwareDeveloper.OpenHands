@@ -173,6 +173,8 @@ internal sealed partial class AssignedDevelopmentService(
             DevelopmentExecution.DefaultOutputTokens);
         await using var shell = DevelopmentExecution.CreateShell(workspacePath);
         var progress = new WorkspaceProgress(item.Id, context.ReportProgressAsync, _logger, workspacePath: workspacePath);
+        progress.Validations.BindCheckpoint(workspace, assignmentRevision, $"{stageExecutionId:N}/{item.PlanningRevision}",
+            context, _chatClients.Profile.Version, managerDirections.Count == 0 && reviewFeedback.Count == 0);
         var sizing = new WorkspaceResourceSizing(workspace, assignmentRevision, context, progress.Validations);
         shell.BeforeCommand = sizing.BeforeCommandAsync;
         // Read deterministic project/profile inputs before spending a model turn or
@@ -205,7 +207,7 @@ internal sealed partial class AssignedDevelopmentService(
                 session,
                 BuildAssignmentPrompt(operationId, item, assignmentRevision,
                     technicalGuidance, dependencyPlans, reviewFeedback, managerDirections, discussion.CurrentThread) +
-                "\nRetained execution summary (context only; revalidate current source before publication): " + JsonSerializer.Serialize(workspace.ResumeSummary) +
+                "\nVerified project checks available for this source and environment. Reuse matching results and run missing checks. Browser and review evidence still require fresh verification.\n" + JsonSerializer.Serialize(progress.Validations.Summary(workspacePath)) +
                 "\nCurrent trusted resource policy: " + JsonSerializer.Serialize(context.Resources) + ". Use request_workload_memory before a heavy command when evidence indicates a larger VM is needed.\n" +
                 "\nFor browser application integration/deployment readiness, supply a root Dockerfile serving HTTP on 0.0.0.0:8080, or a dependency-free root index.html. Discover approved project compute features and cached images before selecting dependencies. No certified toolchain is required for the team test URL. Do not claim that HTTP health proves gameplay or independent QA.\n" + BrowserDeliveryRecipe.Guidance,
                 workspacePath,

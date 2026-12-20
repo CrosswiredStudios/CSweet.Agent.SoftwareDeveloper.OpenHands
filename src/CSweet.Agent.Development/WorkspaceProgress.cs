@@ -24,6 +24,9 @@ internal sealed class WorkspaceProgress(Guid itemId, Func<object, CancellationTo
 
     internal async Task<string> RunShellAsync(BoundedWorkspaceShell shell, string command, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+        if (workspacePath is not null && Validations.HasRestoredCheck(command, workspacePath))
+            return "Reused the passing checkpoint for this command on unchanged source and inputs (exit 0). No new execution.";
         var operation = Interlocked.Increment(ref _operations);
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(command)));
         int repeated;

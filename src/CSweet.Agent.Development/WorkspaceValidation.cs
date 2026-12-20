@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Agents.AI.Tools.Shell;
+using CSweet.Agent.SDK;
 
 namespace CSweet.Agent.Development;
 
@@ -8,12 +9,47 @@ namespace CSweet.Agent.Development;
 internal sealed class WorkspaceValidation
 {
     private readonly Dictionary<string, (string Source, SoftwareDevelopmentValidation Result)> _receipts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _environments = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _restored = new(StringComparer.Ordinal);
+    private WorkspaceValidationInputs? _inputs;
+
+    // Only broker-returned checks for this exact assignment can cross callbacks.
+    // Never import an outcome file, model claim, old summary without an environment,
+    // or a substitute for a fresh browser measurement, dependency restore or review.
+    internal void BindCheckpoint(GitWorkspaceResult workspace, long revision, string scope,
+        AgentRuntimeContext context, string agentVersion, bool allowReuse)
+    {
+        _inputs = WorkspaceValidationInputs.Bind(workspace, revision, scope, agentVersion, context);
+        if (!allowReuse || _inputs is null || workspace.ResumeSummary is not { } summary) return;
+        var source = SourceFingerprint(workspace.Path);
+        var environment = _inputs.Fingerprint();
+        foreach (var check in summary.PassingChecks(source, environment))
+        {
+            if (!IsProjectCheck(check.Command)) continue;
+            _receipts[check.Command] = (source, new(check.Command, true, 0));
+            _restored.Add(check.Command);
+            _environments[check.Command] = environment!;
+        }
+    }
+
+    // Arbitrary commands can have side effects even when they returned zero.
+    private static bool IsProjectCheck(string command) => IsStandalone(command) &&
+        System.Text.RegularExpressions.Regex.IsMatch(command,
+            @"\A(?!.*(?:browser|smoke|playwright|scenario|capture))(?:(?:npm|pnpm|yarn|bun) (?:run )?(?:verify|test|check|lint|typecheck)(?::[\w-]+)*|python3? -m unittest|dotnet test|(?:node|python3?) (?:[\w-]+/)*(?:verify|test|check|lint)[\w.-]*\.(?:js|mjs|cjs|py)(?: --[\w-]+)*)\z",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    internal bool HasRestoredCheck(string command, string root) =>
+        _restored.Contains(command) && _receipts[command].Source == SourceFingerprint(root) &&
+        _environments[command] == _inputs?.Fingerprint();
 
     internal CSweet.Agent.SDK.WorkspaceResumeSummary Summary(string root)
     {
         var source = SourceFingerprint(root);
-        return new(source, _receipts.Where(x => x.Value.Source == source && x.Key.Length <= 512).TakeLast(16)
-            .Select(x => new CSweet.Agent.SDK.WorkspaceValidationReceipt(x.Key, x.Value.Result.Succeeded, x.Value.Result.ExitCode)).ToArray());
+        var environment = _environments.Count > 0 ? _inputs?.Fingerprint() : null;
+        var checks = _receipts.Where(x => x.Value.Source == source && x.Key.Length <= 512 &&
+            (!_environments.TryGetValue(x.Key, out var observed) || observed == (environment ?? ""))).TakeLast(16)
+            .Select(x => new WorkspaceValidationReceipt(x.Key, x.Value.Result.Succeeded, x.Value.Result.ExitCode)).ToArray();
+        return new(source, checks) { EnvironmentFingerprint = environment };
     }
 
     internal const string Guidance = "Validation evidence must use a single supported executable command with its actual exit code. " +
@@ -90,8 +126,21 @@ internal sealed class WorkspaceValidation
 
     internal void Record(string command, ShellResult result, string source)
     {
+        var words = command.Split([' ', '\t', '\r', '\n'], 3, StringSplitOptions.RemoveEmptyEntries);
+        if (!result.TimedOut && result.ExitCode == 0 && words.Length >= 2 &&
+            (words[0] is "npm" or "pnpm" or "yarn" or "bun" && words[1] is "ci" or "install" or "add" or "update" or "remove" ||
+             words[0] == "dotnet" && words[1] == "restore"))
+        {
+            _receipts.Clear();
+            _restored.Clear();
+            _environments.Clear();
+        }
         if (IsStandalone(command))
         {
+            _restored.Remove(command);
+            _environments.Remove(command);
+            if (_inputs is not null && IsProjectCheck(command) && result.ExitCode == 0 && !result.TimedOut)
+                _environments[command] = _inputs.Fingerprint() ?? "";
             var diagnostic = result.ExitCode == 0 ? null : new string((result.Stderr + "\n" + result.Stdout)
                 .Where(x => !char.IsControl(x) || x is '\n' or '\r' or '\t').TakeLast(6000).ToArray());
             _receipts[command] = (source, new(command, !result.TimedOut && result.ExitCode == 0, result.ExitCode, diagnostic));
@@ -110,7 +159,8 @@ internal sealed class WorkspaceValidation
                 verified.Add(new(declared.Command, false, -1, "Validation must be a standalone executable command. Shell pipelines, chaining and status masking are not evidence."));
                 continue;
             }
-            if (!_receipts.TryGetValue(declared.Command, out var receipt) || receipt.Source != source)
+            if (!_receipts.TryGetValue(declared.Command, out var receipt) || receipt.Source != source ||
+                _restored.Contains(declared.Command) && !HasRestoredCheck(declared.Command, root))
             {
                 var result = await shell.RunAsync(declared.Command, token);
                 Record(declared.Command, result, source);
