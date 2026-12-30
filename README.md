@@ -1,5 +1,7 @@
 # OpenHands Developer
 
+[Version 0.3.0](releases/0.3.0.md) uses SDK 5.80.0 for shared ticket discussions and recovery within existing permissions.
+
 An isolated OpenHands software developer pilot that plans, implements, tests and repairs authorized
 software work while C-Sweet owns tickets, grants, approvals, source publication and delivery.
 
